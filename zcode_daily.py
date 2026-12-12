@@ -868,9 +868,34 @@ def notify_dingtalk(title, content):
 
 
 def notify_all(title, content):
-    handlers = (notify_feishu, notify_pushplus, notify_bark, notify_wecom, notify_dingtalk)
-    if not any(handler(title, content) for handler in handlers):
+    """逐个渠道推送，并把结果写进日志：推送失败时让人看得见，而不是显示成「未配置」。"""
+    handlers = (("飞书", notify_feishu), ("PushPlus", notify_pushplus), ("Bark", notify_bark),
+                ("企业微信", notify_wecom), ("钉钉", notify_dingtalk))
+    attempted, delivered = [], []
+    for name, handler in handlers:
+        try:
+            if handler(title, content):
+                delivered.append(name)
+                continue
+            # 没有配置该渠道时 handler 直接返回 False；配置了但发送失败也返回 False，
+            # 用渠道自己的配置变量把两者区分开
+            if _push_channel_configured(name):
+                attempted.append(name)
+        except Exception as error:
+            log("⚠️ %s推送异常：%s" % (name, error))
+            attempted.append(name)
+    if delivered:
+        log("📣 已推送：%s" % "、".join(delivered))
+    if attempted:
+        log("⚠️ 推送失败：%s（签到结果见上方日志）" % "、".join(attempted))
+    if not delivered and not attempted:
         log("（未配置推送渠道，本次只记录日志）")
+
+
+def _push_channel_configured(name):
+    variable = {"飞书": "FEISHU_WEBHOOK", "PushPlus": "PUSHPLUS_TOKEN", "Bark": "BARK_URL",
+                "企业微信": "WECOM_WEBHOOK", "钉钉": "DINGTALK_WEBHOOK"}.get(name, "")
+    return bool(variable and _env(variable))
 
 
 # ---------- 账号解析与主流程 ----------
