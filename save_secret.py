@@ -222,8 +222,8 @@ def store(name, value, target="", append=True, default_note=None):
     不打印 value。"""
     value = (value or "").strip()
     target = resolve_target(target)
-    if not value or "|" not in value or not target:
-        return "error", "账号行为空，或找不到目标仓库（请用 --save-secret 用户名/仓库名 指定）"
+    if not value or not target:
+        return "error", "内容为空，或找不到目标仓库（请用 --save-secret 用户名/仓库名 指定）"
     token = _token()
     if not token:
         return "error", "这台电脑的 Git 凭据管理器里没有 GitHub 登录，无法自动写入"
