@@ -1,0 +1,7 @@
+__pycache__/
+*.pyc
+*_result.json
+.keepalive
+# 兜底：任何可能的凭据 / 状态文件都不要提交
+*token*.json
+*tokens*.txt

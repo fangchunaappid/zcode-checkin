@@ -1,0 +1,66 @@
+name: ZCode Daily Checkin
+
+on:
+  schedule:
+    # 北京时间每天 08:25（UTC 00:25）
+    # GitHub 免费调度有延迟，通常会在设定时间的 5~30 分钟内启动
+    - cron: "25 0 * * *"
+    # 北京时间每天 20:10 —— 补跑：早上遇到验证码 / 网络问题时，晚上再试一次
+    - cron: "10 12 * * *"
+  workflow_dispatch:
+    inputs:
+      force_push:
+        description: "强制推送飞书（忽略「无需领取不重复推送」）"
+        type: boolean
+        default: false
+
+# 串行锁：两次触发重叠时排队执行，后跑的会检测到「本期已领」并不重复推送
+concurrency:
+  group: zcode-checkin
+  cancel-in-progress: false
+
+permissions:
+  # 写权限仅用于文末 keepalive：公共仓库 60 天无提交会被 GitHub 自动停用定时任务
+  contents: write
+
+jobs:
+  checkin:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install deps
+        run: pip install -r requirements.txt
+
+      - name: Run checkin
+        env:
+          ZCODE_FORCE_PUSH: ${{ inputs.force_push }}
+          ZCODE_TOKENS: ${{ secrets.ZCODE_TOKENS }}
+          ZCODE_CAPTCHA_PARAM: ${{ secrets.ZCODE_CAPTCHA_PARAM }}
+          FEISHU_WEBHOOK: ${{ secrets.FEISHU_WEBHOOK }}
+        run: python zcode_daily.py
+
+      # GitHub 会停用「60 天无提交」公共仓库的定时任务；距上次提交 ≥50 天就补一个空提交续命
+      - name: Keepalive（防 60 天无提交被停用）
+        if: ${{ always() }}
+        run: |
+          days=$(( ( $(date +%s) - $(git log -1 --format=%ct) ) / 86400 ))
+          echo "上次提交距今 ${days} 天"
+          if [ "$days" -ge 50 ]; then
+            git config user.name  "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            date -u +%Y-%m-%dT%H:%M:%SZ > .keepalive
+            git add .keepalive
+            git commit -m "chore: keepalive（防定时任务因 60 天无提交被停用）"
+            git push
+            echo "✅ 已补空提交，60 天计时器重置"
+          else
+            echo "⏳ 距 60 天阈值还剩 $(( 60 - days )) 天，无需处理"
+          fi
