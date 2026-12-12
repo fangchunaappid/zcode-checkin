@@ -112,7 +112,8 @@ class StoreTests(unittest.TestCase):
         with patch.object(save_secret, "_copy_path", lambda *_args: path):
             save_secret._remember("me/repo", "S", "x|y\nz|w")
             self.assertEqual(save_secret._previous("me/repo", "S"), "x|y\nz|w")
-        raw = open(path, "rb").read()
+        with open(path, "rb") as handle:
+            raw = handle.read()
         if sys.platform.startswith("win"):
             self.assertTrue(raw.startswith(b"dpapi:"))       # 本机副本已加密，明文不在文件里
             self.assertNotIn(b"z|w", raw)
