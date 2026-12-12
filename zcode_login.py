@@ -13,6 +13,8 @@
   python zcode_login.py --region intl     # 国际版（z.ai 账号）
   python zcode_login.py --note 主号       # 指定备注名（写进账号行）
   python zcode_login.py --no-verify       # 跳过登录后校验
+  python zcode_login.py --save-secret     # 登录成功后直接写进本仓库的 Secret ZCODE_TOKENS
+  python zcode_login.py --save-secret 用户名/仓库名
 
 输出（直接作为 ZCODE_TOKENS 的一行）:
   备注|jwt
@@ -237,6 +239,12 @@ def main():
         verify(credentials["jwt"])
 
     env_line = "|".join([note or "ZCode", credentials["jwt"]])
+    if "--save-secret" in args:
+        # 直接写进仓库 Secret ZCODE_TOKENS，不在终端显示凭据；写不进去时会打印账号行
+        import save_secret
+        save_secret.save_or_print("ZCODE_TOKENS", env_line, "", default_note="ZCode")
+        print("ℹ️ 凭据过期后（签到脚本报「登录状态失效」），重新运行本工具更新 Secret")
+        return 0
     print("\n" + "-" * 50)
     print("✅ 将下面这行作为 GitHub Secret「ZCODE_TOKENS」的值（多账号每行一条）")
     print("-" * 50)

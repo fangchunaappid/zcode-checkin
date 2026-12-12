@@ -31,13 +31,27 @@ python zcode_login.py
 
 国际版账号加 `--region intl`。多账号：每个账号分别运行一次，把输出的行用换行拼在一起。加 `--note 主号` 可以给账号加备注。
 
+#### 让登录工具直接写 Secret（推荐）
+
+不想手动复制的话，加上 `--save-secret`：登录成功后账号行直接写进本仓库的 Secret `ZCODE_TOKENS`，不在终端显示。
+
+```powershell
+pip install requests pynacl
+python zcode_login.py --save-secret
+```
+
+- 写入用的是这台电脑的 Git 凭据管理器里保存的 GitHub 登录，它需要有目标仓库 Actions Secrets 的读写权限。仓库地址按本仓库的 `origin` 确定。
+- 多账号：每个账号运行一次，新账号会追加为新的一行（没有指定备注时自动编号为 `ZCode`、`ZCode-2`、`ZCode-3`……）。
+- 追加时要和之前写入的内容合并。GitHub 不允许读回 Secret，所以之前写入的 `ZCODE_TOKENS` 内容会在本机留一份副本（`~/.checkin-secrets` 目录，Windows 上已加密，只有当前系统用户能解开）。本机没有这份副本时，脚本不会覆盖已有的 Secret，而是把账号行打印出来。
+- 没有装 pynacl、或写入失败时，同样会退回到打印账号行的方式。
+
 ### 2. 配置 Secrets
 
 仓库 → Settings → Secrets and variables → Actions → New repository secret：
 
 | Secret | 必填 | 内容 |
 | :--- | :--- | :--- |
-| `ZCODE_TOKENS` | 是 | 登录工具输出的账号行，多账号每行一条 |
+| `ZCODE_TOKENS` | 是 | 登录工具输出的账号行，多账号每行一条；用 `--save-secret` 时由登录工具自动写入 |
 | `FEISHU_WEBHOOK` | 否 | 飞书自定义机器人的 Webhook 地址 |
 | `ZCODE_CAPTCHA_PARAM` | 否 | 见下方「验证码」 |
 
@@ -89,9 +103,10 @@ python zcode_daily.py --no-notify   # 不推送
 
 ## 验证情况
 
-- 单元测试覆盖了两个套餐来源的合并、优先级选择、各类领取结果码的处理、活动时间窗口（15 项，全部通过）。
+- 单元测试覆盖了两个套餐来源的合并、优先级选择、各类领取结果码的处理、活动时间窗口、登录工具直接写 Secret（27 项，全部通过）。
 - 已确认套餐预览接口在未登录时返回「需要登录」，运营活动位接口可以正常访问。
-- **还没有用真实账号完成过一次领取，也没有验证过验证码参数的实际格式。** 这些需要你本人登录后才能验证。
+- 已用真实账号走通网页授权登录（拿到凭据、读到套餐接口）和签到脚本在登录后的查询与激活事件上报。
+- **「脚本实际完成一次套餐领取」这一步还没有被观察到，验证码参数的实际格式也没有验证过。** 测试当天该账号的两个套餐来源都返回空列表，脚本报告的是「当前没有可领取的套餐」。
 
 ## 许可证
 
