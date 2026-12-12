@@ -163,5 +163,32 @@ class AccountAndHelperTests(unittest.TestCase):
         self.assertIn("redirect_uri=", zcode_login.apply_interstitial(intl))
 
 
+class PushResultTests(unittest.TestCase):
+    """推送结果要如实写进日志：发送失败不能显示成「未配置推送渠道」。"""
+
+    def _run(self, module, feishu_result, feishu_configured, others):
+        import contextlib
+        import io as _io
+        output = _io.StringIO()
+        with patch.dict(module.os.environ, {"FEISHU_WEBHOOK": "https://example.invalid/hook" if feishu_configured else ""}),                 patch.object(module, "notify_feishu", return_value=feishu_result),                 patch.object(module, "notify_pushplus", return_value=False),                 patch.object(module, "notify_bark", return_value=False),                 patch.object(module, "notify_wecom", return_value=False),                 patch.object(module, "notify_dingtalk", return_value=False),                 patch.object(module, "log", side_effect=lambda message: print(message, file=output)),                 contextlib.redirect_stdout(output):
+            module.notify_all("标题", "内容")
+        return output.getvalue()
+
+    def test_successful_push_is_reported(self):
+        text = self._run(zcode_daily, True, True, ())
+        self.assertIn("已推送：飞书", text)
+        self.assertNotIn("推送失败", text)
+
+    def test_failed_push_is_not_shown_as_unconfigured(self):
+        text = self._run(zcode_daily, False, True, ())
+        self.assertIn("推送失败：飞书", text)
+        self.assertNotIn("未配置推送渠道", text)
+
+    def test_no_channel_configured(self):
+        text = self._run(zcode_daily, False, False, ())
+        self.assertIn("未配置推送渠道", text)
+        self.assertNotIn("推送失败", text)
+
+
 if __name__ == "__main__":
     unittest.main()
