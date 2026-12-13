@@ -133,6 +133,41 @@ class ClaimFlowTests(unittest.TestCase):
         self.assertEqual(claim.call_args.args[1], "high")
 
 
+class BalanceTests(unittest.TestCase):
+    @staticmethod
+    def bucket(show_name, remaining, unit="token"):
+        return {"bucket_id": "b-%s" % show_name, "show_name": show_name, "unit_type": unit,
+                "remaining_units": remaining}
+
+    def test_remaining_units_are_summed_across_buckets(self):
+        payload = {"code": 0, "data": {"balances": [
+            self.bucket("GLM-5.4", 3000000),
+            self.bucket("GLM-5.3-Flash", 5000000),
+        ]}}
+        with patch.object(zcode_daily, "request", return_value=fake(payload)):
+            self.assertEqual(zcode_daily.plan_balance("jwt", "mid"), (8000000, "token"))
+
+    def test_no_buckets_gives_a_zero_balance(self):
+        payload = {"code": 0, "data": {"balances": []}}
+        with patch.object(zcode_daily, "request", return_value=fake(payload)):
+            self.assertEqual(zcode_daily.plan_balance("jwt", "mid"), (0, ""))
+
+    def test_balance_is_unknown_when_request_fails(self):
+        with patch.object(zcode_daily, "request", side_effect=RuntimeError("down")):
+            self.assertIsNone(zcode_daily.plan_balance("jwt", "mid"))
+
+    def test_balance_is_unknown_on_business_error(self):
+        with patch.object(zcode_daily, "request", return_value=fake({"code": 3001, "msg": "参数错误"})):
+            self.assertIsNone(zcode_daily.plan_balance("jwt", "mid"))
+
+    def test_balance_note_text(self):
+        payload = {"code": 0, "data": {"balances": [self.bucket("GLM-5.4", 3000000)]}}
+        with patch.object(zcode_daily, "request", return_value=fake(payload)):
+            self.assertEqual(zcode_daily.balance_note("jwt", "mid"), (3000000, "当前余额 3000000 token"))
+        with patch.object(zcode_daily, "request", side_effect=RuntimeError("down")):
+            self.assertEqual(zcode_daily.balance_note("jwt", "mid"), (None, "余额读取失败"))
+
+
 class AccountAndHelperTests(unittest.TestCase):
     def test_account_line_formats(self):
         jwt = lambda tag: "eyJhbGciOiJIUzI1NiJ9.%s.sig" % tag   # 真实 JWT 的形态
