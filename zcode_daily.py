@@ -999,7 +999,7 @@ def main():
     log("👥 账号数: %d  平台: %s  版本: %s" % (len(accounts), client_platform(), app_version()))
 
     force_push = _env("ZCODE_FORCE_PUSH").lower() in ("1", "true", "yes")
-    lines, all_ok, any_new, any_account, balance_any = [], True, False, False, False
+    lines, all_ok, any_new, any_account = [], True, False, False
     for index, account in enumerate(accounts, 1):
         if ONLY and index != ONLY:
             continue
@@ -1008,10 +1008,10 @@ def main():
         log("👤 [%d] %s  jwt=%s  mid=%s" % (index, account["note"], mask(account["jwt"]), account["device_mid"]))
         try:
             new, ok, message = do_claim(account)
+            # 余额只写进报告，不作为推送条件：主触发（00:05）有新领取时推送，
+            # 兜底运行发现「没有可领套餐 / 本期已领」时不再重复推送
             balance, note = balance_note(account["jwt"], account["device_mid"])
             message = "%s；%s" % (message, note)
-            if balance is not None:
-                balance_any = True
             mark = "✅" if new else ("☑️" if ok else "❌")
             log("   %s %s" % (mark, message))
             lines.append("%s %s：%s" % (mark, name, message))
@@ -1028,7 +1028,7 @@ def main():
     log("%s\n%s" % (summary_title, summary))
     # 防重复：本次运行没有新领取、也没有异常（没有套餐 / 已领过都算正常）时，不推送
     if not NO_NOTIFY and not PREVIEW_ONLY and any_account:
-        if any_new or not all_ok or force_push or balance_any:
+        if any_new or not all_ok or force_push:
             body = "%s\n🗓 %s\n——————————————\n%s" % (
                 summary_title, datetime.datetime.now(CN_TZ).strftime("%Y-%m-%d %A"), summary)
             if not all_ok:
@@ -1036,7 +1036,7 @@ def main():
             log("---- 推送内容 ----\n%s\n------------------" % body)
             notify_all(summary_title, body)
         else:
-            log("所有账号均无需领取（没有可领套餐或本期已领）且余额未能读取，跳过推送（避免重复）")
+            log("所有账号均无需领取（没有可领套餐或本期已领），跳过推送（避免重复）")
     if not all_ok:
         return 1
     return 0
