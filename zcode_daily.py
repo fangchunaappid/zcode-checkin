@@ -58,6 +58,7 @@ ORIGIN = "https://zcode.z.ai"
 PREVIEW_PATH = "/api/v1/zcode-plan/billing/preview"
 EVENT_REPORT_PATH = "/api/v1/event/report"
 CLAIM_PATH = "/api/v1/zcode-plan/billing/claim"
+BALANCE_PATH = "/api/v1/zcode-plan/billing/balance"
 MARKETING_QUERY_PATH = "/api/v1/marketing/touch"
 MARKETING_ACTION_PATH = "/api/v1/marketing/touch/action"
 DEFAULT_APP_VERSION = "3.18.0"
@@ -304,6 +305,46 @@ def claim(jwt, plan_id, device_mid, captcha):
     if device_mid:
         headers["X-Device-Mid"] = device_mid
     return request("POST", ORIGIN + CLAIM_PATH, headers=headers, body={"plan_id": plan_id})
+
+
+def plan_balance(jwt, device_mid):
+    """当前已领套餐的剩余额度：各额度桶的 remaining_units 之和。
+    读不出来返回 None；接口正常但没有额度桶时返回 (0, 单位)。"""
+    try:
+        response = request("GET", ORIGIN + BALANCE_PATH, headers=_marketing_headers(jwt, device_mid), timeout=15)
+        payload = json_of(response)
+    except Exception:
+        return None
+    if response.status_code != 200 or _payload_code(payload) not in (0, None):
+        return None
+    data = payload.get("data") if isinstance(payload, dict) and isinstance(payload.get("data"), dict) else {}
+    buckets = data.get("balances") or []
+    if not isinstance(buckets, list):
+        return None
+    unit, total = "", 0
+    for bucket in buckets:
+        if not isinstance(bucket, dict):
+            continue
+        if not unit:
+            unit = str(bucket.get("unit_type") or "")
+        try:
+            total += int(bucket.get("remaining_units") or 0)
+        except (TypeError, ValueError):
+            pass
+    return total, unit
+
+
+def balance_note(jwt, device_mid):
+    """当前余额的说明文字：'当前余额 N 单位' 或 '余额读取失败'。
+    返回 (剩余量或 None, 说明文字)。"""
+    result = plan_balance(jwt, device_mid)
+    if result is None:
+        return None, "余额读取失败"
+    total, unit = result
+    text = "当前余额 %d" % total
+    if unit:
+        text += " %s" % unit
+    return total, text
 
 
 def _int_value(value):
@@ -958,7 +999,7 @@ def main():
     log("👥 账号数: %d  平台: %s  版本: %s" % (len(accounts), client_platform(), app_version()))
 
     force_push = _env("ZCODE_FORCE_PUSH").lower() in ("1", "true", "yes")
-    lines, all_ok, any_new, any_account = [], True, False, False
+    lines, all_ok, any_new, any_account, balance_any = [], True, False, False, False
     for index, account in enumerate(accounts, 1):
         if ONLY and index != ONLY:
             continue
@@ -967,6 +1008,10 @@ def main():
         log("👤 [%d] %s  jwt=%s  mid=%s" % (index, account["note"], mask(account["jwt"]), account["device_mid"]))
         try:
             new, ok, message = do_claim(account)
+            balance, note = balance_note(account["jwt"], account["device_mid"])
+            message = "%s；%s" % (message, note)
+            if balance is not None:
+                balance_any = True
             mark = "✅" if new else ("☑️" if ok else "❌")
             log("   %s %s" % (mark, message))
             lines.append("%s %s：%s" % (mark, name, message))
@@ -983,7 +1028,7 @@ def main():
     log("%s\n%s" % (summary_title, summary))
     # 防重复：本次运行没有新领取、也没有异常（没有套餐 / 已领过都算正常）时，不推送
     if not NO_NOTIFY and not PREVIEW_ONLY and any_account:
-        if any_new or not all_ok or force_push:
+        if any_new or not all_ok or force_push or balance_any:
             body = "%s\n🗓 %s\n——————————————\n%s" % (
                 summary_title, datetime.datetime.now(CN_TZ).strftime("%Y-%m-%d %A"), summary)
             if not all_ok:
@@ -991,7 +1036,7 @@ def main():
             log("---- 推送内容 ----\n%s\n------------------" % body)
             notify_all(summary_title, body)
         else:
-            log("所有账号均无需领取（没有可领套餐或本期已领），跳过推送（避免重复）")
+            log("所有账号均无需领取（没有可领套餐或本期已领）且余额未能读取，跳过推送（避免重复）")
     if not all_ok:
         return 1
     return 0
